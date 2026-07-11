@@ -199,15 +199,83 @@ sensor:
     name: "FranklinWH Mode"
 ```
 
+### Select entity for mode control
+
+To change modes via Home Assistant, create a select entity that publishes to the `franklinwh/set_mode` topic:
+
+```yaml
+select:
+  - platform: mqtt
+    name: "FranklinWH Operating Mode"
+    command_topic: "franklinwh/set_mode"
+    state_topic: "franklinwh/mode"
+    options:
+      - "tou"
+      - "self_consumption"
+      - "emergency_backup"
+    value_template: "{{ state_attr('select.franklinwh_operating_mode', 'current_option') }}"
+```
+
+This gives you a dropdown in HA to switch between:
+- **TOU** (Time-Of-Use)
+- **Self-Consumption**
+- **Emergency Backup**
+
 ### Automations
 
-See [`examples/ha-automation.yaml`](examples/ha-automation.yaml) for a complete time-of-use optimization automation that:
+See [`examples/ha-automation.yaml`](examples/ha-automation.yaml) for a complete time-of-use optimization automation that uses this select entity.
 
-- **8 AM**: Switches to Self-Consumption (charge from solar)
-- **2 PM**: Switches to TOU if battery ≥99.5%, else Emergency Backup (hold charge)
-- **4 PM**: Switches to Self-Consumption (evening discharge)
+## Protocol Details (for transparency and extensibility)
 
-Mode changes are sent via `mqtt.publish` to the `franklinwh/set_mode` topic.
+The following protocol information is documented to allow others to understand, extend, or maintain the integration if needed.
+
+### Encryption
+
+Payloads are encrypted with a simple byte-shift cipher:
+```python
+def encrypt(plaintext: str) -> bytes:
+    return bytes((b + i + 66) & 0xFF for i, b in enumerate(plaintext.encode()))
+```
+
+Decryption is the inverse:
+```python
+def decrypt(ciphertext: bytes) -> str:
+    return ''.join(chr((b - i - 66) & 0xFF) for i, b in enumerate(ciphertext))
+```
+
+### Key Command Types
+
+| cmdType | Name | Purpose |
+|---|---|---|
+| 1302 | `DEVICE_DETAIL_INFO` | Query device detail (includes current mode name) |
+| 1725 | `MODE_V2` | Query available modes (returns list with IDs) |
+| 1727 | `MODE_SETTING_V2` | Set operating mode (requires mode ID from MODE_V2) |
+
+### Mode Values
+
+| Value | Name | Description |
+|---|---|---|
+| 1 | `Backup` | Emergency Backup mode (battery reserves charge) |
+| 2 | `Self-Consumption` | Charge from solar, discharge to home load |
+| 3 | `Time-Of-Use` | Optimize based on utility rate schedule |
+
+### MQTT Topics
+
+**Published (read-only):**
+- `franklinwh/solar_w` — Current solar power (W)
+- `franklinwh/solar_kwh` — Total solar energy (kWh)
+- `franklinwh/battery_w` — Battery charge/discharge power (W)
+- `franklinwh/soc_pct` — Battery state of charge (%)
+- `franklinwh/grid_w` — Grid power (W, +import / -export)
+- `franklinwh/grid_import_kwh` — Total grid import (kWh)
+- `franklinwh/grid_export_kwh` — Total grid export (kWh)
+- `franklinwh/home_load_w` — Home load power (W)
+- `franklinwh/battery_charge_kwh` — Total battery charge (kWh)
+- `franklinwh/battery_discharge_kwh` — Total battery discharge (kWh)
+- `franklinwh/mode` — Current mode name (string)
+
+**Subscribed (commands):**
+- `franklinwh/set_mode` — Accepts: `tou`, `self_consumption`, `emergency_backup`
 
 ## Troubleshooting
 
