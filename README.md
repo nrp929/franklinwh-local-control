@@ -19,6 +19,10 @@ The FranklinWH aGate gateway exposes a local TCP service on port `9000` (on the 
 - Key command types: `1302` (device detail), `1725` (mode list), `1727` (set mode)
 - Modes: Emergency Backup (`1`), Self-Consumption (`2`), Time-Of-Use (`3`)
 
+> ⚠️ **Important Note**
+> 
+> This integration uses a reverse-engineered protocol. It may break if FranklinWH updates their gateway firmware or changes the API. Keep this code updated and monitor GitHub issues for compatibility reports.
+
 ## Quick start
 
 ### 1. Network setup
