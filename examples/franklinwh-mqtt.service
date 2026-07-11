@@ -1,0 +1,18 @@
+[Unit]
+Description=FranklinWH aGate MQTT Bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=%i
+WorkingDirectory=%h/franklinwh-local-control
+ExecStart=%h/franklinwh-env/bin/python3 %h/franklinwh-local-control/mqtt_bridge.py
+Restart=on-failure
+RestartSec=5
+
+# Load environment variables from .env file
+EnvironmentFile=%h/franklinwh-local-control/.env
+
+[Install]
+WantedBy=default.target

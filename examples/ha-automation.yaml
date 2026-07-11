@@ -1,0 +1,137 @@
+# FranklinWH aGate → Home Assistant Automation Example
+#
+# This automation switches battery modes based on time-of-day and SOC.
+# Replace entity IDs to match your setup.
+#
+# Prerequisites:
+#   - MQTT bridge running (see mqtt_bridge.py)
+#   - Home Assistant MQTT integration configured
+#
+# Mode commands are sent via MQTT to franklinwh/set_mode:
+#   - tou              → Time-Of-Use (TOU-D-PRIME)
+#   - self_consumption  → Self-Consumption
+#   - emergency_backup  → Emergency Backup
+
+alias: "FranklinWH Battery: Daily Solar & TOU Optimization"
+description: >-
+  Morning (8 AM): Self-Consumption to charge from solar.
+  Afternoon (2 PM): Switch to TOU if battery ≥99.5%, else Emergency Backup.
+  Evening (4 PM): Self-Consumption for evening discharge.
+
+triggers:
+  - trigger: time
+    at: "08:00:00"
+    id: morning_start
+  - trigger: time
+    at: "14:00:00"
+    id: cutoff_2pm
+  - trigger: time
+    at: "16:00:00"
+    id: evening_discharge
+  - trigger: numeric_state
+    entity_id: sensor.franklinwh_battery_soc   # ← adjust to your sensor
+    above: 99.5
+    id: battery_full
+  - trigger: homeassistant
+    event: start
+    id: ha_restart
+
+conditions: []
+
+actions:
+  - choose:
+      # Morning — charge from solar
+      - conditions:
+          - or:
+              - condition: trigger
+                id: morning_start
+              - and:
+                  - condition: trigger
+                    id: ha_restart
+                  - condition: time
+                    after: "08:00:00"
+                    before: "14:00:00"
+                  - condition: numeric_state
+                    entity_id: sensor.franklinwh_battery_soc
+                    below: 99.5
+        sequence:
+          - service: mqtt.publish
+            data:
+              topic: franklinwh/set_mode
+              payload: self_consumption
+
+      # Afternoon — TOU if full, else hold charge
+      - conditions:
+          - or:
+              - and:
+                  - condition: trigger
+                    id: battery_full
+                  - condition: time
+                    after: "08:00:00"
+                    before: "16:00:00"
+              - and:
+                  - condition: trigger
+                    id: cutoff_2pm
+                  - condition: numeric_state
+                    entity_id: sensor.franklinwh_battery_soc
+                    above: 99.5
+              - and:
+                  - condition: trigger
+                    id: ha_restart
+                  - condition: time
+                    after: "14:00:00"
+                    before: "16:00:00"
+                  - condition: numeric_state
+                    entity_id: sensor.franklinwh_battery_soc
+                    above: 99.5
+        sequence:
+          - service: mqtt.publish
+            data:
+              topic: franklinwh/set_mode
+              payload: tou
+
+      # Afternoon — hold charge if not full
+      - conditions:
+          - or:
+              - and:
+                  - condition: trigger
+                    id: cutoff_2pm
+                  - condition: numeric_state
+                    entity_id: sensor.franklinwh_battery_soc
+                    below: 99.5
+              - and:
+                  - condition: trigger
+                    id: ha_restart
+                  - condition: time
+                    after: "14:00:00"
+                    before: "16:00:00"
+                  - condition: numeric_state
+                    entity_id: sensor.franklinwh_battery_soc
+                    below: 99.5
+        sequence:
+          - service: mqtt.publish
+            data:
+              topic: franklinwh/set_mode
+              payload: emergency_backup
+
+      # Evening — discharge to home load
+      - conditions:
+          - or:
+              - condition: trigger
+                id: evening_discharge
+              - and:
+                  - condition: trigger
+                    id: ha_restart
+                  - or:
+                      - condition: time
+                        after: "16:00:00"
+                      - condition: time
+                        before: "08:00:00"
+        sequence:
+          - service: mqtt.publish
+            data:
+              topic: franklinwh/set_mode
+              payload: self_consumption
+    default: []
+
+mode: queued
